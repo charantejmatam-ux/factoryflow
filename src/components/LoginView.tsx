@@ -279,10 +279,39 @@ export const LoginView: React.FC<LoginViewProps> = ({
             </button>
           </form>
 
-          <p className="text-xs text-slate-500 dark:text-slate-400 border-t border-slate-100 dark:border-slate-800 pt-4">
-            <span className="font-semibold text-slate-700 dark:text-slate-300">Admin</span> (`admin`) and{' '}
-            <span className="font-semibold text-slate-700 dark:text-slate-300">Owner</span> (`owner`) accounts are ready for direct Sign In. Field sales, production, and auditor staff can self-register via the Register tab or be added by Admin/Owner inside Masters.
-          </p>
+          {mode === 'login' && (
+            <div className="border-t border-slate-100 dark:border-slate-800 pt-4 space-y-2.5">
+              <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Starter Accounts (Click to Fill Sign In)
+              </p>
+              <div className="grid grid-cols-2 gap-1.5 text-xs">
+                {[
+                  { label: 'Owner', user: 'owner', pass: 'Owner@123' },
+                  { label: 'Factory Admin', user: 'admin', pass: 'Admin@123' },
+                  { label: 'Production Floor', user: 'production', pass: 'Prod@123' },
+                  { label: 'Salesman A', user: 'salesman_a', pass: 'Sales@123' },
+                  { label: 'Salesman B', user: 'salesman_b', pass: 'Sales@123' },
+                  { label: 'Auditor (Read-Only)', user: 'auditor', pass: 'Audit@123' },
+                ].map((acc) => (
+                  <button
+                    key={acc.user}
+                    type="button"
+                    onClick={() => {
+                      setUsername(acc.user);
+                      setPassword(acc.pass);
+                      setError(null);
+                    }}
+                    className="text-left px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                  >
+                    <p className="font-semibold text-slate-800 dark:text-slate-200 truncate">{acc.label}</p>
+                    <p className="font-mono text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      {acc.user} · {acc.pass}
+                    </p>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </main>
     </div>

@@ -13,8 +13,11 @@ import { apiFetch } from '../api';
 import type { FactorySettings, InvoiceRecord, OrderRecord } from '../types';
 import { formatDateShort, formatQty, formatRupees, fromMilli } from '../utils/format';
 import { buildWhatsAppInvoiceShareUrl, downloadGstInvoicePdf } from '../utils/export';
+import type { NavTabId } from './Layout';
 
-export const AdminOrdersBillingView: React.FC = () => {
+export const AdminOrdersBillingView: React.FC<{ onNavigate?: (tab: NavTabId) => void }> = ({
+  onNavigate,
+}) => {
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
   const [factory, setFactory] = useState<FactorySettings | null>(null);
@@ -257,8 +260,17 @@ export const AdminOrdersBillingView: React.FC = () => {
       {tab === 'orders' && (
         <div className="space-y-4">
           {orders.length === 0 ? (
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center text-sm text-slate-500 dark:text-slate-400">
-              No incoming field orders yet. Orders placed by salesmen appear here automatically.
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center text-sm text-slate-500 dark:text-slate-400 space-y-3">
+              <p>No incoming field orders yet. Orders placed by salesmen appear here automatically.</p>
+              {onNavigate && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('masters')}
+                  className="min-h-[38px] px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold"
+                >
+                  Open Masters &amp; Setup (Add Staff, Suppliers, Items &amp; BOM)
+                </button>
+              )}
             </div>
           ) : (
             orders.map((order) => {

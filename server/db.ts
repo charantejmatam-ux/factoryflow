@@ -343,10 +343,10 @@ export function ensureFactorySettings(): void {
     );
   }
 
-  const upsertCoreAccount = (
+  const upsertStarterAccount = (
     username: string,
     fullName: string,
-    role: 'admin' | 'owner',
+    role: 'admin' | 'owner' | 'production' | 'salesman' | 'auditor',
     plainPassword: string
   ) => {
     const found = db.prepare('SELECT id FROM users WHERE username = ?').get(username);
@@ -360,8 +360,20 @@ export function ensureFactorySettings(): void {
     }
   };
 
-  upsertCoreAccount('admin', 'Factory Admin', 'admin', process.env.ADMIN_INIT_PASSWORD || 'Admin@123');
-  upsertCoreAccount('owner', 'Factory Owner', 'owner', process.env.OWNER_INIT_PASSWORD || 'Owner@123');
+  upsertStarterAccount('admin', 'Factory Admin', 'admin', process.env.ADMIN_INIT_PASSWORD || 'Admin@123');
+  upsertStarterAccount('owner', 'Factory Owner', 'owner', process.env.OWNER_INIT_PASSWORD || 'Owner@123');
+  upsertStarterAccount('production', 'Karthik Raja (Floor Lead)', 'production', 'Prod@123');
+  upsertStarterAccount('salesman_a', 'Arun Kumar (Salesman A)', 'salesman', 'Sales@123');
+  upsertStarterAccount('salesman_b', 'Bala Murugan (Salesman B)', 'salesman', 'Sales@123');
+  upsertStarterAccount('auditor', 'S. Venkatraman FCA', 'auditor', 'Audit@123');
+
+  // Auto-load initial master data if operational masters are completely empty
+  const itemCount = (db.prepare('SELECT COUNT(*) as cnt FROM items').get() as { cnt: number }).cnt;
+  const supCount = (db.prepare('SELECT COUNT(*) as cnt FROM suppliers').get() as { cnt: number }).cnt;
+  const custCount = (db.prepare('SELECT COUNT(*) as cnt FROM customers').get() as { cnt: number }).cnt;
+  if (itemCount === 0 && supCount === 0 && custCount === 0) {
+    seedBenchmarkMasterData(null, 'system');
+  }
 }
 
 /**
@@ -390,7 +402,25 @@ export function seedBenchmarkMasterData(actorUserId: number | null = null, actor
       DELETE FROM items;
     `);
 
-    ensureFactorySettings();
+    const existingFactory = db.prepare('SELECT id FROM factory_settings WHERE id = 1').get();
+    if (!existingFactory) {
+      db.prepare(`
+        INSERT INTO factory_settings (
+          id, name, gstin, state_code, state_name, address, phone,
+          variance_tolerance_pct, valuation_method, overhead_rule
+        ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        'Kaveri Crunch Snacks Pvt. Ltd.',
+        '33AABCK1234F1Z5',
+        '33',
+        'Tamil Nadu',
+        'Plot 14, SIDCO Industrial Estate, Thuvakudi, Tiruchirappalli - 620015, Tamil Nadu',
+        '+91 431 250 4412',
+        3.0,
+        'FIFO',
+        'Direct run assignment: Labour + Gas/Power overheads entered per production run are divided by actual good packets produced in that run.'
+      );
+    }
 
     const insertItem = db.prepare(`
       INSERT INTO items (
@@ -460,18 +490,49 @@ export function seedBenchmarkMasterData(actorUserId: number | null = null, actor
       '+91 99001 22002'
     );
 
-    db.prepare(`
+    const insertSupplier = db.prepare(`
       INSERT INTO suppliers (supplier_code, name, materials_supplied, gstin, state_code, state_name, phone, address)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
+    `);
+    insertSupplier.run(
       'SUP001',
-      'Cauvery Agro Flour Mills',
+      'Tamil Flour Traders',
       'Flour',
-      '33AABCC9912A1Z1',
+      '33AABCT9912A1Z1',
       '33',
       'Tamil Nadu',
       '+91 94431 55001',
-      'Thanjavur Main Road, Trichy, TN'
+      '42 Thanjavur Main Road, Tiruchirappalli, TN 620008'
+    );
+    insertSupplier.run(
+      'SUP002',
+      'Lakshmi Oil Suppliers',
+      'Cooking oil',
+      '33AABCL4418B1Z4',
+      '33',
+      'Tamil Nadu',
+      '+91 94431 55002',
+      '18 Gandhi Market Yard, Tiruchirappalli, TN 620008'
+    );
+    insertSupplier.run(
+      'SUP003',
+      'Spice World Traders',
+      'Salt & spice mix',
+      '33AABCS7721C1Z9',
+      '33',
+      'Tamil Nadu',
+      '+91 94431 55003',
+      '75 Anna Nagar Industrial Belt, Madurai, TN 625020'
+    );
+    insertSupplier.run(
+      'SUP004',
+      'PackWell Industries',
+      'Pouches and cartons',
+      '33AABCP3109D1Z2',
+      '33',
+      'Tamil Nadu',
+      '+91 94431 55004',
+      'Plot 9, SIDCO Packaging Complex, Erode, TN 638002'
     );
 
     const openingDate = '2026-11-01T08:00:00.000Z';

@@ -93,6 +93,27 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({ onNaviga
 
   return (
     <div className="space-y-6">
+      {data.stockItems.length === 0 && (
+        <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 rounded-xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1">
+            <p className="font-display text-sm font-semibold text-amber-950 dark:text-amber-200">
+              Start Here: Set up your Factory Masters
+            </p>
+            <p className="text-xs text-amber-800 dark:text-amber-300">
+              Add your staff users, suppliers, raw materials, finished products, BOM recipes, and customers in Masters &amp; Setup before logging runs or orders.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('masters')}
+            className="min-h-[40px] px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <span>Open Masters &amp; Setup</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Top 4 KPI Summary Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">

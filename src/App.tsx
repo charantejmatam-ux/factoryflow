@@ -86,7 +86,7 @@ export default function App() {
     >
       {effectiveTab === 'owner' && <OwnerDashboardView onNavigate={setActiveTab} />}
       {effectiveTab === 'salesman' && <SalesmanMobileView user={user} />}
-      {effectiveTab === 'orders' && <AdminOrdersBillingView />}
+      {effectiveTab === 'orders' && <AdminOrdersBillingView onNavigate={setActiveTab} />}
       {effectiveTab === 'production' && <ProductionBomView onNavigate={setActiveTab} />}
       {effectiveTab === 'inventory' && <InventoryLedgerView user={user} />}
       {effectiveTab === 'costing' && <CostingAnalyticsView />}

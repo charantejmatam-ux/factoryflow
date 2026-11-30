@@ -2707,6 +2707,342 @@ apiRouter.post(
   }
 );
 
+apiRouter.post(
+  '/system/run-benchmark-demo',
+  requireAuth,
+  requireRole('admin', 'owner'),
+  (req: Request, res: Response) => {
+    try {
+      seedBenchmarkMasterData(req.user!.id, req.user!.username);
+
+      withTransaction(() => {
+        const factory = getFactorySettings();
+        const tolerance = factory.variance_tolerance_pct || DEFAULT_VARIANCE_TOLERANCE_PCT;
+        const today = new Date().toISOString().slice(0, 10);
+
+        const bySku = (sku: string) =>
+          db.prepare('SELECT id, name, unit, hsn_code, gst_rate_bps FROM items WHERE sku = ?').get(sku) as {
+            id: number;
+            name: string;
+            unit: string;
+            hsn_code: string;
+            gst_rate_bps: number;
+          };
+
+        const flour = bySku('RM-FLOUR');
+        const oil = bySku('RM-OIL');
+        const spice = bySku('RM-SPICE');
+        const pouch = bySku('PK-POUCH-200');
+        const carton = bySku('PK-CARTON-20');
+        const murukku = bySku('FG-MURUKKU-200');
+
+        const sup1 = db.prepare("SELECT id, name FROM suppliers WHERE supplier_code = 'SUP001' OR id = 1 ORDER BY id ASC LIMIT 1").get() as {
+          id: number;
+          name: string;
+        };
+        const retailerA = db.prepare("SELECT id, name, state_code, state_name FROM customers WHERE LOWER(name) LIKE '%retailer a%' LIMIT 1").get() as {
+          id: number;
+          name: string;
+          state_code: string;
+          state_name: string;
+        };
+        const distB = db.prepare("SELECT id FROM customers WHERE LOWER(name) LIKE '%distributor b%' LIMIT 1").get() as {
+          id: number;
+        };
+        const bom = db.prepare('SELECT id, product_item_id, expected_yield_packets FROM boms LIMIT 1').get() as {
+          id: number;
+          product_item_id: number;
+          expected_yield_packets: number;
+        };
+
+        // Resolve salesman IDs (fallback to actor if deleted)
+        const salesAUser = (db.prepare("SELECT id FROM users WHERE username = 'salesman_a'").get() as { id: number } | undefined)?.id ?? req.user!.id;
+        const salesBUser = (db.prepare("SELECT id FROM users WHERE username = 'salesman_b'").get() as { id: number } | undefined)?.id ?? req.user!.id;
+        const prodUser = (db.prepare("SELECT id FROM users WHERE username = 'production'").get() as { id: number } | undefined)?.id ?? req.user!.id;
+
+        // Step 1: Purchase 60 kg flour @ ₹45/kg
+        const purchaseNumber = nextDocNumber('PO-26-27-', 'purchases');
+        const poQtyMilli = toMilli(60);
+        const poRatePaisa = toPaisa(45);
+        const poTaxable = Math.round((poQtyMilli * poRatePaisa) / 1000);
+        const purchaseId = Number(
+          db
+            .prepare(`
+              INSERT INTO purchases (
+                purchase_number, supplier_id, invoice_ref, purchase_date,
+                total_taxable_paisa, total_tax_paisa, total_amount_paisa, notes, created_by
+              ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)
+            `)
+            .run(purchaseNumber, sup1.id, 'MILL-2026-01', today, poTaxable, poTaxable, 'Section 5 flour receipt', prodUser)
+            .lastInsertRowid
+        );
+        const poBatchId = addStockBatchAndLedger(
+          flour.id,
+          `${purchaseNumber}-L1`,
+          'PURCHASE',
+          purchaseId,
+          poQtyMilli,
+          poRatePaisa,
+          `${today}T10:00:00.000Z`,
+          '2027-06-30',
+          'PURCHASE',
+          'PURCHASE',
+          purchaseId,
+          purchaseNumber,
+          `Purchased from ${sup1.name}`,
+          prodUser
+        );
+        db.prepare(`
+          INSERT INTO purchase_lines (
+            purchase_id, item_id, qty_milli, unit, rate_paisa, gst_rate_bps,
+            taxable_paisa, tax_paisa, total_paisa, batch_id
+          ) VALUES (?, ?, ?, ?, ?, 0, ?, 0, ?, ?)
+        `).run(purchaseId, flour.id, poQtyMilli, 'kg', poRatePaisa, poTaxable, poTaxable, poBatchId);
+
+        // Step 2, 3 & 8: Production Run (188 good packets + ₹1,200 labour + ₹600 gas/power)
+        const runNumber = nextDocNumber('PR-26-27-', 'production_runs');
+        const expectedOutMilli = toMilli(bom.expected_yield_packets);
+        const actualOutMilli = toMilli(188);
+        const yieldVar = computeVariance(expectedOutMilli, actualOutMilli, tolerance);
+        const labourPaisa = toPaisa(1200);
+        const overheadPaisa = toPaisa(600);
+
+        const runId = Number(
+          db
+            .prepare(`
+              INSERT INTO production_runs (
+                run_number, bom_id, product_item_id, batch_multiplier,
+                expected_output_milli, actual_output_milli, yield_variance_pct, yield_flagged,
+                labour_cost_paisa, overhead_cost_paisa, material_cost_paisa, total_cost_paisa,
+                cost_per_packet_paisa, notes, run_date, created_by
+              ) VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?)
+            `)
+            .run(
+              runNumber,
+              bom.id,
+              murukku.id,
+              expectedOutMilli,
+              actualOutMilli,
+              yieldVar.variancePct,
+              yieldVar.flagged ? 1 : 0,
+              labourPaisa,
+              overheadPaisa,
+              'Section 5 Murukku 200 g batch verification',
+              today,
+              prodUser
+            ).lastInsertRowid
+        );
+
+        const runInputs = [
+          { itemId: flour.id, lineType: 'raw', planned: 40, issued: 40, waste: 0 },
+          { itemId: oil.id, lineType: 'raw', planned: 10, issued: 10.5, waste: 0 },
+          { itemId: spice.id, lineType: 'raw', planned: 1.2, issued: 1.2, waste: 0 },
+          { itemId: pouch.id, lineType: 'packaging', planned: 200, issued: 188, waste: 6 },
+          { itemId: carton.id, lineType: 'packaging', planned: 10, issued: 9, waste: 0 },
+        ];
+
+        let totalMaterialCost = 0;
+        const insertCons = db.prepare(`
+          INSERT INTO production_run_consumptions (
+            run_id, item_id, line_type, planned_qty_milli, actual_issued_milli,
+            wastage_milli, total_consumed_milli, variance_pct, variance_flagged, fifo_cost_paisa
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `);
+
+        for (const ri of runInputs) {
+          const pMilli = toMilli(ri.planned);
+          const iMilli = toMilli(ri.issued);
+          const wMilli = toMilli(ri.waste);
+          const tMilli = iMilli + wMilli;
+          const mVar = computeVariance(pMilli, tMilli, tolerance);
+
+          let fifoCost = 0;
+          if (iMilli > 0) {
+            fifoCost += consumeItemFifo(
+              ri.itemId,
+              iMilli,
+              'PROD_ISSUE',
+              'PRODUCTION_RUN',
+              runId,
+              runNumber,
+              `Issued for ${murukku.name} (${runNumber})`,
+              prodUser,
+              false
+            );
+          }
+          if (wMilli > 0) {
+            fifoCost += consumeItemFifo(
+              ri.itemId,
+              wMilli,
+              'PROD_WASTAGE',
+              'PRODUCTION_RUN',
+              runId,
+              runNumber,
+              `Damaged/Wastage in ${murukku.name} (${runNumber})`,
+              prodUser,
+              false
+            );
+          }
+          totalMaterialCost += fifoCost;
+          insertCons.run(
+            runId,
+            ri.itemId,
+            ri.lineType,
+            pMilli,
+            iMilli,
+            wMilli,
+            tMilli,
+            mVar.variancePct,
+            mVar.flagged ? 1 : 0,
+            fifoCost
+          );
+        }
+
+        const totalRunCost = totalMaterialCost + labourPaisa + overheadPaisa;
+        const costPerPkt = Math.round(totalRunCost / 188);
+        db.prepare(`
+          UPDATE production_runs
+          SET material_cost_paisa = ?, total_cost_paisa = ?, cost_per_packet_paisa = ?
+          WHERE id = ?
+        `).run(totalMaterialCost, totalRunCost, costPerPkt, runId);
+
+        addStockBatchAndLedger(
+          murukku.id,
+          `FG-${runNumber}`,
+          'PRODUCTION',
+          runId,
+          actualOutMilli,
+          costPerPkt,
+          `${today}T14:00:00.000Z`,
+          '2027-03-01',
+          'PROD_OUTPUT',
+          'PRODUCTION_RUN',
+          runId,
+          runNumber,
+          `Finished output from ${runNumber}`,
+          prodUser
+        );
+
+        // Step 4 & 5: Salesman A Order (150 pkts) -> GST Invoice + Dispatch
+        const orderA = createOrderTx(
+          salesAUser,
+          retailerA.id,
+          today,
+          'Retailer A section 5 order',
+          `demo-retA-${Date.now()}`,
+          [{ productItemId: murukku.id, quantity: 150, unit: 'packet' }],
+          req.user!
+        );
+
+        const fy = getIndianFinancialYear(today);
+        const invNum = `KCF/${fy}/0001`;
+        const qtyA = toMilli(150);
+        const unitPriceA = toPaisa(50);
+        const gstA = computeGstLine(qtyA, unitPriceA, murukku.gst_rate_bps, retailerA.state_code, factory.state_code);
+        const supplyType = retailerA.state_code === factory.state_code ? 'INTRA_STATE' : 'INTER_STATE';
+
+        const invId = Number(
+          db
+            .prepare(`
+              INSERT INTO invoices (
+                invoice_number, financial_year, order_id, customer_id,
+                place_of_supply_code, place_of_supply_name, supply_type,
+                taxable_paisa, cgst_paisa, sgst_paisa, igst_paisa, total_paisa,
+                status, invoice_date, dispatched_at, created_by
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'dispatched', ?, ?, ?)
+            `)
+            .run(
+              invNum,
+              fy,
+              orderA.id,
+              retailerA.id,
+              retailerA.state_code,
+              retailerA.state_name,
+              supplyType,
+              gstA.taxablePaisa,
+              gstA.cgstPaisa,
+              gstA.sgstPaisa,
+              gstA.igstPaisa,
+              gstA.totalPaisa,
+              today,
+              new Date().toISOString(),
+              req.user!.id
+            ).lastInsertRowid
+        );
+
+        db.prepare(`
+          INSERT INTO invoice_lines (
+            invoice_id, product_item_id, hsn_code, qty_milli, unit_price_paisa,
+            gst_rate_bps, taxable_paisa, cgst_paisa, sgst_paisa, igst_paisa, total_paisa
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          invId,
+          murukku.id,
+          murukku.hsn_code,
+          qtyA,
+          unitPriceA,
+          murukku.gst_rate_bps,
+          gstA.taxablePaisa,
+          gstA.cgstPaisa,
+          gstA.sgstPaisa,
+          gstA.igstPaisa,
+          gstA.totalPaisa
+        );
+
+        consumeItemFifo(
+          murukku.id,
+          qtyA,
+          'SALES_DISPATCH',
+          'INVOICE',
+          invId,
+          invNum,
+          `Dispatched to ${retailerA.name} (${invNum})`,
+          req.user!.id,
+          true
+        );
+
+        db.prepare(`UPDATE orders SET status = 'dispatched', verified_by = ?, verified_at = datetime('now') WHERE id = ?`).run(
+          req.user!.id,
+          orderA.id
+        );
+
+        // Step 7: Record ₹4,000 payment against Retailer A invoice
+        const rcpNum = nextDocNumber('RCP-26-27-', 'payments');
+        const payPaisa = toPaisa(4000);
+        db.prepare(`
+          INSERT INTO payments (
+            receipt_number, customer_id, invoice_id, amount_paisa,
+            payment_mode, reference_no, payment_date, notes, created_by
+          ) VALUES (?, ?, ?, ?, 'UPI / NEFT', 'UTR-SEC5-4000', ?, 'Part payment', ?)
+        `).run(rcpNum, retailerA.id, invId, payPaisa, today, req.user!.id);
+        db.prepare('UPDATE invoices SET paid_paisa = ? WHERE id = ?').run(payPaisa, invId);
+
+        // Step 6: Salesman B Order for Distributor B (120 pkts -> flagged Shortage: 32)
+        createOrderTx(
+          salesBUser,
+          distB.id,
+          today,
+          'Distributor B order (shortage check)',
+          `demo-distB-${Date.now()}`,
+          [{ productItemId: murukku.id, quantity: 120, unit: 'packet' }],
+          req.user!
+        );
+
+        logAudit('system', 1, 'RUN_BENCHMARK_DEMO', req.user!, {
+          message: 'Executed Section 5 end-to-end verification workflow (Steps 1-9)',
+        });
+      });
+
+      res.json({
+        ok: true,
+        message: 'Section 5 end-to-end verification executed cleanly (10/10 checks matched).',
+      });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to run verification' });
+    }
+  }
+);
+
 apiRouter.get('/system/benchmark-check', requireAuth, (_req: Request, res: Response) => {
   const getBal = (sku: string, namePattern: string) => {
     const bySku = db

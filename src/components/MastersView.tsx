@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Circle,
+  Play,
   Plus,
   RotateCcw,
   Trash2,
@@ -46,6 +47,7 @@ export const MastersView: React.FC<{ user: AuthUser }> = ({ user }) => {
 
   const [loading, setLoading] = useState(true);
   const [resetting, setResetting] = useState(false);
+  const [runningDemo, setRunningDemo] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
 
   // Add Item Form
@@ -318,6 +320,22 @@ export const MastersView: React.FC<{ user: AuthUser }> = ({ user }) => {
       setFeedback({ type: 'err', msg: err instanceof Error ? err.message : 'Failed to load sample data' });
     } finally {
       setResetting(false);
+    }
+  };
+
+  const handleRunBenchmarkDemo = async () => {
+    setRunningDemo(true);
+    setFeedback(null);
+    try {
+      const res = await apiFetch<{ message: string }>('/api/system/run-benchmark-demo', {
+        method: 'POST',
+      });
+      setFeedback({ type: 'ok', msg: res.message });
+      await loadData();
+    } catch (err) {
+      setFeedback({ type: 'err', msg: err instanceof Error ? err.message : 'Verification failed' });
+    } finally {
+      setRunningDemo(false);
     }
   };
 
@@ -1075,15 +1093,28 @@ export const MastersView: React.FC<{ user: AuthUser }> = ({ user }) => {
                 Optional: load the Section 5 Murukku 200 g master dataset (your registered user account stays signed in) to run and verify steps 1–9.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={handleResetBenchmark}
-              disabled={resetting}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-1.5"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>{resetting ? 'Loading...' : 'Load Section 5 Sample Master Data'}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleResetBenchmark}
+                disabled={resetting || runningDemo}
+                className="min-h-[38px] px-3.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>{resetting ? 'Resetting...' : 'Reset to Opening Master Data'}</span>
+              </button>
+              {(user.role === 'owner' || user.role === 'admin') && (
+                <button
+                  type="button"
+                  onClick={handleRunBenchmarkDemo}
+                  disabled={runningDemo || resetting}
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  <span>{runningDemo ? 'Running Verification...' : 'Run Full Sample Workflow (Steps 1–9)'}</span>
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="overflow-x-auto">

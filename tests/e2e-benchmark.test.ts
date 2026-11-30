@@ -36,12 +36,12 @@ async function api(pathUrl: string, method = 'GET', token?: string, body?: unkno
   return { status: res.status, data };
 }
 
-test('Pre-seeded Admin/Owner sign-in, staff registration, custom creation, RBAC & Section 5 Benchmark (Steps 1-9)', async () => {
-  // 1. Fresh DB has Admin and Owner ready for direct sign-in (and no general demo users)
+test('Pre-seeded starter accounts, initial masters (4 suppliers + BOM + items), registration, custom creation, RBAC & Section 5 Benchmark (Steps 1-9)', async () => {
+  // 1. Fresh DB pre-provisions all 5 role starter accounts (6 total users) + initial Section 5 masters
   const statusRes = await api('/api/auth/status');
   assert.equal(statusRes.status, 200);
   assert.equal(statusRes.data.hasUsers, true);
-  assert.equal(statusRes.data.userCount, 2);
+  assert.equal(statusRes.data.userCount, 6);
 
   // 2. Owner and Admin sign in directly without registering
   const ownerLogin = await api('/api/auth/login', 'POST', undefined, {
@@ -59,6 +59,14 @@ test('Pre-seeded Admin/Owner sign-in, staff registration, custom creation, RBAC 
   assert.equal(adminLogin.status, 200);
   assert.equal(adminLogin.data.user.role, 'admin');
   const adminToken = adminLogin.data.token as string;
+
+  // Verify initial masters (6 items, 4 suppliers SUP001-SUP004, 2 customers, 1 BOM) are immediately available
+  const initMasters = await api('/api/masters', 'GET', adminToken);
+  assert.equal(initMasters.status, 200);
+  assert.equal(initMasters.data.items.length, 6);
+  assert.equal(initMasters.data.suppliers.length, 4);
+  assert.equal(initMasters.data.customers.length, 2);
+  assert.equal(initMasters.data.boms.length, 1);
 
   // 3. Verify unauthenticated privilege escalation to owner/admin is blocked
   const badReg = await api('/api/auth/register', 'POST', undefined, {
@@ -211,6 +219,17 @@ test('Pre-seeded Admin/Owner sign-in, staff registration, custom creation, RBAC 
   assert.equal(check.status, 200);
   for (const item of check.data.checks as Array<{ label: string; passed: boolean; actual: string }>) {
     assert.equal(item.passed, true, `Benchmark check failed: ${item.label} (got ${item.actual})`);
+  }
+
+  // Step 10: Verify 1-click end-to-end sample workflow endpoint also produces 10/10 matched checks
+  const demoRes = await api('/api/system/run-benchmark-demo', 'POST', ownerToken);
+  assert.equal(demoRes.status, 200);
+  assert.equal(demoRes.data.ok, true);
+
+  const demoCheck = await api('/api/system/benchmark-check', 'GET', ownerToken);
+  assert.equal(demoCheck.status, 200);
+  for (const item of demoCheck.data.checks as Array<{ label: string; passed: boolean; actual: string }>) {
+    assert.equal(item.passed, true, `1-click demo check failed: ${item.label} (got ${item.actual})`);
   }
 });
 

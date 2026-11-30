@@ -195,6 +195,19 @@ export const Layout: React.FC<LayoutProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {visibleItems.some((i) => i.id === 'masters') && activeTab !== 'masters' && (
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectTab('masters');
+                  setMobileMenuOpen(false);
+                }}
+                className="min-h-[40px] px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              >
+                <Settings2 className="w-3.5 h-3.5" />
+                <span>Masters &amp; Setup</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onToggleDarkMode}
