@@ -1,0 +1,6 @@
+{
+  "name": "Kaveri Crunch ERP — Order-to-Audit System",
+  "description": "End-to-end order-to-audit ERP prototype for a South Indian packaged snacks manufacturer linking mobile field orders, GST billing, recipe-based BOM production variance, FIFO ledger inventory, costing, and monthly auditor reports.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
