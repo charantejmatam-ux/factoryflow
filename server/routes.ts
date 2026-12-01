@@ -2935,7 +2935,8 @@ apiRouter.post(
         );
 
         const fy = getIndianFinancialYear(today);
-        const invNum = `KCF/${fy}/0001`;
+        const invCountRow = db.prepare('SELECT COUNT(*) as cnt FROM invoices WHERE financial_year = ?').get(fy) as { cnt: number };
+        const invNum = `KCF/${fy}/${String(invCountRow.cnt + 1).padStart(4, '0')}`;
         const qtyA = toMilli(150);
         const unitPriceA = toPaisa(50);
         const gstA = computeGstLine(qtyA, unitPriceA, murukku.gst_rate_bps, retailerA.state_code, factory.state_code);
