@@ -8,7 +8,7 @@ import path from 'node:path';
 const tempDbPath = path.resolve(process.cwd(), 'data', `test_benchmark_${Date.now()}.sqlite`);
 process.env.SQLITE_DB_PATH = tempDbPath;
 
-const { initSchema, ensureFactorySettings } = await import('../server/db.ts');
+const { db, initSchema, ensureFactorySettings } = await import('../server/db.ts');
 const { apiRouter } = await import('../server/routes.ts');
 
 initSchema();
@@ -106,6 +106,14 @@ test('Pre-seeded starter accounts, initial masters (4 suppliers + BOM + items), 
   const prodToken = await createStaff('prod_lead', 'Karthik Raja', 'production');
   const salesBToken = await createStaff('sales_b', 'Bala Murugan', 'salesman');
   const auditorToken = await createStaff('ext_auditor', 'S. Venkatraman FCA', 'auditor');
+
+  // Verify role-mismatch login is rejected when role is specified
+  const roleMismatch = await api('/api/auth/login', 'POST', undefined, {
+    username: 'salesman_a',
+    password: 'Sales@123',
+    role: 'owner',
+  });
+  assert.equal(roleMismatch.status, 401);
 
   // Verify RBAC: Auditor cannot mutate
   const auditMutate = await api('/api/purchases', 'POST', auditorToken, { supplierId: 1, lines: [] });
@@ -235,6 +243,11 @@ test('Pre-seeded starter accounts, initial masters (4 suppliers + BOM + items), 
 
 test.after(() => {
   server.close();
+  try {
+    db.close();
+  } catch {
+    // ignore if already closed
+  }
   for (const ext of ['', '-wal', '-shm']) {
     const f = `${tempDbPath}${ext}`;
     if (fs.existsSync(f)) fs.unlinkSync(f);
