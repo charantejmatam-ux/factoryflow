@@ -73,7 +73,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
     try {
       const res = await apiFetch<{ token: string; user: AuthUser }>('/api/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({ username, password, role }),
       });
       setAuthToken(res.token);
       onLoginSuccess(res.user);
@@ -158,6 +158,28 @@ export const LoginView: React.FC<LoginViewProps> = ({
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
+            {mode === 'login' && (
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                  Account Role
+                </label>
+                <select
+                  value={role}
+                  onChange={(e) => {
+                    setRole(e.target.value as UserRole);
+                    setError(null);
+                  }}
+                  className="w-full min-h-[42px] px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+                >
+                  <option value="owner">Owner (Full Access)</option>
+                  <option value="admin">Factory Admin (Operations, Billing &amp; Masters)</option>
+                  <option value="production">Production Supervisor (Purchases, BOM &amp; Runs)</option>
+                  <option value="salesman">Salesman (Field Orders &amp; Route Log)</option>
+                  <option value="auditor">Accountant / Auditor (Read-Only Reports)</option>
+                </select>
+              </div>
+            )}
+
             {mode === 'register' && (
               <>
                 <div>
@@ -278,40 +300,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
               </span>
             </button>
           </form>
-
-          {mode === 'login' && (
-            <div className="border-t border-slate-100 dark:border-slate-800 pt-4 space-y-2.5">
-              <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Starter Accounts (Click to Fill Sign In)
-              </p>
-              <div className="grid grid-cols-2 gap-1.5 text-xs">
-                {[
-                  { label: 'Owner', user: 'owner', pass: 'Owner@123' },
-                  { label: 'Factory Admin', user: 'admin', pass: 'Admin@123' },
-                  { label: 'Production Floor', user: 'production', pass: 'Prod@123' },
-                  { label: 'Salesman A', user: 'salesman_a', pass: 'Sales@123' },
-                  { label: 'Salesman B', user: 'salesman_b', pass: 'Sales@123' },
-                  { label: 'Auditor (Read-Only)', user: 'auditor', pass: 'Audit@123' },
-                ].map((acc) => (
-                  <button
-                    key={acc.user}
-                    type="button"
-                    onClick={() => {
-                      setUsername(acc.user);
-                      setPassword(acc.pass);
-                      setError(null);
-                    }}
-                    className="text-left px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
-                  >
-                    <p className="font-semibold text-slate-800 dark:text-slate-200 truncate">{acc.label}</p>
-                    <p className="font-mono text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                      {acc.user} · {acc.pass}
-                    </p>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
       </main>
     </div>

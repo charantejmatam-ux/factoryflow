@@ -272,7 +272,7 @@ apiRouter.post('/auth/register', (req: Request, res: Response) => {
 });
 
 apiRouter.post('/auth/login', (req: Request, res: Response) => {
-  const { username, password } = req.body ?? {};
+  const { username, password, role } = req.body ?? {};
   if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || !password) {
     res.status(400).json({ error: 'Username and password are required' });
     return;
@@ -286,6 +286,11 @@ apiRouter.post('/auth/login', (req: Request, res: Response) => {
 
   if (!user || !verifyPassword(password, user.password_hash)) {
     res.status(401).json({ error: 'Invalid username or password' });
+    return;
+  }
+
+  if (typeof role === 'string' && VALID_ROLES.includes(role as UserRole) && user.role !== role) {
+    res.status(401).json({ error: `This account is not registered as ${role}.` });
     return;
   }
 
