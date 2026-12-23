@@ -1,44 +1,175 @@
-# Design Note: Kaveri Crunch Order-to-Audit Architecture
+# FactoryFlow – Design Note
 
-## 1. Data Model & Entity Relationships
+## 1. System Architecture
 
-All operational state resides in a normalized SQLite database (`server/db.ts`) enforced with `PRAGMA foreign_keys = ON` and serialized write transactions (`BEGIN IMMEDIATE`).
+FactoryFlow follows a MERN-based architecture.
 
-```
-[users] 1──* [orders] *──1 [customers]
-   │             │
-   │             1──* [order_lines] *──1 [items] 1──* [boms] 1──* [bom_lines]
-   │             │                          │
-   │             1──0..1 [invoices]         1──* [stock_batches] 1──* [stock_ledger]
-   │                       │                                              ▲
-   │                       1──* [payments]                                │
-   │                                                                      │
-   └──* [production_runs] 1──* [production_run_consumptions] ─────────────┘
-   └──* [purchases] 1──* [purchase_lines] ────────────────────────────────┘
-   └──* [audit_logs]
-```
+- **Frontend:** React.js, Vite, Bootstrap and Axios.
+- **Backend:** Node.js and Express.js.
+- **Database:** MongoDB with Mongoose.
+- **Authentication:** JWT-based authentication with role-based access control.
+- **Invoice Generation:** PDFKit.
 
-### Core Design Invariants
-1. **Single-Source Stock Truth**: Stock balances are never overwritten directly. Every purchase, production issue, production wastage, finished output, dispatch, credit-note return, and manual adjustment appends an immutable signed row (`qty_delta_milli`) to `stock_ledger` with a running balance and `source_doc_type / source_doc_id / source_doc_number`.
-2. **Batch Traceability**: `stock_batches` tracks `initial_qty_milli`, `remaining_qty_milli`, `unit_cost_paisa`, `received_at`, and `expiry_date`. Raw/packaging issues consume lots in **FIFO** order (`received_at ASC`); finished-goods dispatches consume lots in **FEFO** order (`expiry_date ASC`).
-3. **Integer-Scaled Precision**: Money uses integer **paisa** (`toPaisa`) and quantities use integer **milli-units** (`1 kg = 1000`, `1 L = 1000`, `1 piece = 1000`), eliminating binary floating-point drift.
+The frontend communicates with the backend through REST APIs. The backend validates requests, performs business calculations and stores transaction records in MongoDB.
 
-## 2. BOM Consumption, Unit Conversion & Variance Logic
+## 2. Database Design
 
-1. **Unit Normalization (`convertToCanonicalMilli`)**: Inputs in `g`, `kg`, `ml`, `litre`, `piece`, `packet`, or `carton` (`carton × packets_per_carton`) convert deterministically to the item's canonical milli-unit before stock checks or ledger writes.
-2. **Planned vs Actual Comparison**:
-   - `planned_qty_milli = bom_line.qty_per_batch_milli × batch_multiplier`
-   - `total_consumed_milli = actual_issued_milli + wastage_milli`
-   - `variance_pct = ((actual - planned) / planned) × 100`
-   - Any material consumption or packet yield deviation with `|variance_pct| > 3.0%` is flagged in `production_runs` / `production_run_consumptions` and surfaced on the Owner Dashboard and Monthly Production Report.
-3. **Pack Size Sharing (`POST /api/boms/add-pack-size`)**: Adding a second pack size (e.g., 500 g) scales `expected_yield_packets` by weight ratio (`200 / 500`) and links the existing raw material lines while attaching the 500 g pouch SKU.
+The database is organized around the following major entities:
 
-## 3. Sales-to-Invoice & GST Determination
+| Entity | Purpose |
+|---|---|
+| User | Stores user accounts and roles |
+| Product | Stores finished product details |
+| Customer | Stores retailer and distributor details |
+| Order | Stores customer orders and approval status |
+| RawMaterial | Stores raw material and packaging details |
+| BOM | Defines standard material requirements per production batch |
+| Purchase | Records raw material purchases |
+| StockLot | Maintains material purchase lots for FIFO costing |
+| StockLedger | Records every inventory movement |
+| ProductionRun | Stores production output, consumption and costing |
+| Invoice | Stores GST invoice details |
+| InvoiceCounter | Maintains invoice numbering |
+| Dispatch | Records finished goods dispatched |
+| Payment | Records payments received against invoices |
+| Company | Stores manufacturer details |
 
-- **Stock Check Gate**: Both order verification (`PATCH /api/orders/:id/verify`) and invoice creation (`POST /api/invoices/from-order/:orderId`) check `SUM(stock_ledger.qty_delta_milli)` against requested quantities. Shortages (e.g., Distributor B ordering 120 packets when 88 are available) return `409 Conflict` with per-SKU shortage details.
-- **GST Place of Supply**: Comparing `customer.state_code` against `factory.state_code` (`33`, Tamil Nadu) splits `gst_rate_bps` into equal `CGST + SGST` (intra-state) or `IGST` (inter-state), numbered sequentially per Indian financial year (`KCF/26-27/0001`).
+### Important Relationships
 
-## 4. Costing & Valuation Justification
+- A customer can place multiple orders.
+- An order can generate an invoice.
+- An invoice can have payment records.
+- An invoice can have dispatch records.
+- A product can have a BOM.
+- A production run references a product and BOM.
+- Purchases create stock receipts and stock lots.
+- Production runs create raw material issues and finished goods receipts.
+- Dispatch creates finished goods stock reductions.
+- StockLedger records movements with references to their source documents.
 
-- **FIFO Valuation**: Food inputs experience regular price fluctuations (flour ₹42 opening vs ₹45 new purchase). FIFO matches physical first-in storage rotation and preserves exact batch cost without recalculating historical issues.
-- **Direct Run Overhead Allocation**: Assigning labour (`₹1,200`) and gas/power (`₹600`) directly per production run and dividing `(FIFO Material Cost + Labour + Gas/Power) / Actual Good Packets` gives immediate per-batch visibility into how yield loss (`188` vs `200` packets) increases unit cost per packet (`₹30.90/pkt`).
+## 3. Inventory and Stock Calculation
+
+FactoryFlow maintains stock movements through a StockLedger instead of relying only on manually updated stock values.
+
+The general stock calculation is:
+
+**Closing Stock = Opening Stock + Receipts − Issues ± Adjustments**
+
+Stock movements include:
+
+- Opening stock
+- Purchases
+- Production issues
+- Production output
+- Dispatch
+- Adjustments
+- Returns
+
+Each ledger entry stores the item, item model, transaction type, quantity change, unit, source information and user who created the movement.
+
+This provides traceability between inventory movements and their source transactions.
+
+## 4. BOM and Production Calculation
+
+A Bill of Materials defines the standard quantity of raw materials and packaging required for a production batch.
+
+For the benchmark Murukku 200 g product:
+
+| Material | Planned Quantity |
+|---|---:|
+| Flour | 40 kg |
+| Cooking Oil | 10 litres |
+| Salt and Spice Mix | 1.2 kg |
+| 200 g Pouch | 200 pieces |
+| Carton | 10 pieces |
+| Expected Output | 200 packets |
+
+During a production run, actual consumption and actual good output are recorded.
+
+The system compares planned and actual consumption to identify variations.
+
+**Consumption Variance %**
+
+`((Actual Quantity - Planned Quantity) / Planned Quantity) × 100`
+
+**Yield Variance %**
+
+`((Actual Good Output - Expected Output) / Expected Output) × 100`
+
+For the benchmark:
+
+- Expected output = 200 packets.
+- Actual good output = 188 packets.
+- Yield variance = -6%.
+- Oil consumption = 10.5 litres instead of 10 litres.
+- Oil consumption variance = +5%.
+
+Both variations are flagged because they exceed the 3% tolerance used in the benchmark.
+
+## 5. Costing Method
+
+FactoryFlow uses FIFO (First In, First Out) for raw material valuation.
+
+Under FIFO, the oldest available stock lots are consumed first when calculating material costs.
+
+Production cost includes:
+
+1. Raw material and packaging cost.
+2. Labour cost.
+3. Power and gas expenses.
+
+**Total Production Cost = Material Cost + Labour Cost + Power/Gas Cost**
+
+**Cost Per Packet = Total Production Cost / Actual Good Output**
+
+Benchmark calculation:
+
+| Cost Component | Amount |
+|---|---:|
+| Material Cost | ₹4,070 |
+| Labour Cost | ₹1,200 |
+| Power/Gas Cost | ₹600 |
+| Total Production Cost | ₹5,870 |
+
+Cost per packet:
+
+`₹5,870 / 188 = ₹31.22 approximately`
+
+Labour and power/gas expenses are recorded against the production run and included in its total production cost.
+
+## 6. Sales, Invoicing and Receivables
+
+The sales workflow follows:
+
+**Order → Verification → Approval → GST Invoice → Dispatch → Payment**
+
+Before approval, the system checks finished goods availability.
+
+For the benchmark:
+
+- Retailer A orders 150 packets.
+- Taxable value = ₹7,500.
+- CGST = ₹187.50.
+- SGST = ₹187.50.
+- Invoice total = ₹7,875.
+- Payment received = ₹4,000.
+- Outstanding amount = ₹3,875.
+
+Distributor B's order for 120 packets is rejected because only 88 packets are available, resulting in a shortage of 32 packets.
+
+## 7. Reports and Auditability
+
+FactoryFlow provides eight reports:
+
+- Sales Register
+- GST Summary
+- Purchase Register
+- Stock Summary
+- Stock Ledger
+- Production Report
+- Payments Report
+- Outstanding Report
+
+All eight reports support CSV export. Date filters are available where implemented.
+
+The StockLedger provides transaction-level inventory traceability, while the reports help review production, inventory, sales, collections and outstanding balances.

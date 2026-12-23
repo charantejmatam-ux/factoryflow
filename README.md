@@ -1,61 +1,255 @@
-# Kaveri Crunch ERP — Order-to-Audit Manufacturing System
+# FactoryFlow – Order-to-Audit Management System
 
-An end-to-end Order-to-Audit prototype for a small packaged South Indian snacks factory in Tiruchirappalli, Tamil Nadu, linking mobile field sales orders, GST billing, recipe-based (BOM) production with planned-vs-actual variance, FIFO/FEFO ledger-backed inventory, costing, and monthly auditor exports.
+## 1. Project Overview
 
-## 1. Tech Stack & Rationale
+FactoryFlow is a web-based order-to-audit management system designed for small-scale food manufacturers.
 
-- **Frontend**: React 19 + TypeScript + Tailwind CSS v4 (responsive mobile-first layout with dark mode support) + `jsPDF` for GST tax invoices and auditor PDF reports.
-- **Backend & Database**: Node.js 22 + Express + built-in SQLite (`node:sqlite` with WAL mode and foreign keys). SQLite provides ACID transactions (`BEGIN IMMEDIATE`) in a single self-contained deployment with zero external database setup.
-- **Precision Arithmetic**: All monetary values are stored and calculated in **integer paisa** (`₹1 = 100 paisa`), and all inventory quantities are normalized to **integer milli-units** (`1 kg = 1,000 g`, `1 L = 1,000 ml`, `1 piece/packet = 1,000 milli`) so figures never drift through floating-point rounding.
+The system connects sales, inventory, production, costing, invoicing, payments, and reporting in one platform.
 
-## 2. Setup & Run Commands
+The main goal is to reduce manual data entry, maintain accurate stock records, track production wastage, and simplify monthly accounting and auditing.
+
+## 2. Technology Stack
+
+### Backend
+- Node.js
+- Express.js
+- MongoDB
+- Mongoose
+- JWT Authentication
+- PDFKit
+
+### Frontend
+- React.js
+- Vite
+- Bootstrap
+- Axios
+- React Router
+
+## 3. Features Implemented
+
+### Authentication and User Management
+- JWT-based authentication.
+- Role-based access control.
+- Protected API routes.
+
+### Sales and Order Management
+- Customer and product management.
+- Order creation and approval.
+- Stock availability verification.
+- GST invoice generation.
+- Dispatch management.
+- Payment recording against invoices.
+
+### Production Management
+- Bill of Materials (BOM) management.
+- Production run recording.
+- Planned versus actual material consumption.
+- Production yield calculation.
+- Wastage tracking.
+- Variance identification.
+
+### Inventory Management
+- Raw material inventory.
+- Packaging material inventory.
+- Finished goods inventory.
+- Stock ledger with transaction history.
+- Stock updates through purchases, production, and dispatch.
+
+### Costing
+- FIFO-based raw material valuation.
+- Material cost calculation.
+- Labour and power/gas overhead recording.
+- Production cost calculation.
+- Cost per packet calculation.
+
+### Reports and Exports
+
+The following reports are implemented:
+
+1. Sales Register
+2. GST Summary
+3. Purchase Register
+4. Stock Summary
+5. Stock Ledger
+6. Production Report
+7. Payments Report
+8. Outstanding Report
+
+All eight reports support CSV export.
+
+The reports include date filtering where implemented.
+
+## 4. Benchmark Scenario Results
+
+The system was tested using the benchmark scenario provided in the internship problem statement.
+
+### Production
+
+| Metric | Result |
+|---|---:|
+| Product | Murukku 200 g |
+| Expected Output | 200 packets |
+| Actual Good Output | 188 packets |
+| Yield Variance | -6% |
+| Oil Consumption | 10.5 litres |
+| Oil Variance | +5% |
+| Labour Cost | ₹1,200 |
+| Power/Gas Cost | ₹600 |
+| Total Production Cost | ₹5,870 |
+| Cost Per Packet | ₹31.22 |
+
+### Sales and Invoicing
+
+| Metric | Result |
+|---|---:|
+| Customer | Retailer A |
+| Quantity | 150 packets |
+| Taxable Value | ₹7,500 |
+| CGST | ₹187.50 |
+| SGST | ₹187.50 |
+| Invoice Total | ₹7,875 |
+| Payment Received | ₹4,000 |
+| Outstanding Amount | ₹3,875 |
+
+### Inventory
+
+| Item | Closing Stock |
+|---|---:|
+| Flour | 150 kg |
+| Cooking Oil | 19.5 litres |
+| Salt and Spice Mix | 3.8 kg |
+| 200 g Pouches | 306 pieces |
+| Cartons | 21 pieces |
+| Finished Murukku | 88 packets |
+
+**Note:** The flour balance is 150 kg because the database contains additional test purchases beyond the mandatory benchmark purchase. The benchmark-only calculation would give 120 kg.
+
+Distributor B's order for 120 packets was rejected because only 88 packets were available, resulting in a shortage of 32 packets.
+
+## 5. Costing Method
+
+FactoryFlow uses FIFO (First In, First Out) for raw material valuation.
+
+Materials are valued using their purchase rates and available stock lots.
+
+Production cost includes:
+- Raw material and packaging costs.
+- Labour expenses.
+- Power and gas expenses.
+
+Cost per packet is calculated using:
+
+`Cost Per Packet = Total Production Cost / Actual Good Output`
+
+For the benchmark production run:
+
+`₹5,870 / 188 = ₹31.22 (approximately)`
+
+## 6. Database Design
+
+The application uses MongoDB with Mongoose models.
+
+Major models include:
+
+- User
+- Product
+- Customer
+- Order
+- RawMaterial
+- StockLedger
+- StockLot
+- Purchase
+- BOM
+- ProductionRun
+- Company
+- Invoice
+- InvoiceCounter
+- Dispatch
+- Payment
+
+Stock movements are recorded in the StockLedger with references to their source transactions.
+
+## 7. Installation and Setup
+
+### Prerequisites
+
+- Node.js
+- npm
+- MongoDB database (local MongoDB or MongoDB Atlas)
+- Git
+
+### Clone the Repository
 
 ```bash
-npm install
-npm run dev     # Starts Express API + Vite frontend on http://localhost:3000
-npm test        # Runs unit tests for unit conversions, GST, FIFO costing & variance
-npm run lint    # TypeScript check
-npm run build   # Production build
+git clone https://github.com/charantejmatam-ux/factoryflow.git
+
+cd factoryflow
 ```
 
-### Accounts & Registration
-- **Pre-provisioned Leadership Logins** (no registration needed):
-  - **Factory Owner**: Username `owner` / Password `Owner@123` (or `OWNER_INIT_PASSWORD` env var) — full access to all modules.
-  - **Factory Admin**: Username `admin` / Password `Admin@123` (or `ADMIN_INIT_PASSWORD` env var) — order verification, GST billing, production, inventory, reports, and masters.
-- **Staff Registration & Setup**: All general staff users (`salesman`, `production`, `auditor`) start empty—they can self-register via the **Register** tab with their role selected, or be added inside **Masters → Factory & Team Users** by Owner/Admin. Operational masters also start clean so you can add items, BOMs, suppliers, and customers from scratch.
-- **Optional Evaluator Sample Data**: Under **Masters → Section 5 Benchmark**, an Owner or Admin can load the Section 5 benchmark master dataset at any time without removing registered user accounts.
+### Backend Setup
 
-## 3. Feature Coverage (Section 6 Tiers)
+```bash
+cd backend
+npm install
+npm run dev
 
-- **Must Have**: Role-based login & server-side RBAC; Product/Customer/Raw/BOM masters; mobile-first order entry; admin verification with live stock coverage checks; GST tax invoice PDF (FY-numbered, CGST+SGST vs IGST); automatic raw deduction & FG addition on production runs; planned-vs-actual consumption & yield variance; reconciled stock summary & traceable stock ledger; Excel/CSV & PDF exports.
-- **Should Have**: Supplier & purchase register; customer payments, outstanding & ageing buckets; FIFO material + direct run overhead cost per packet; GSTR-1/GSTR-3B outward supply summary; >3% variance alerts; Owner summary dashboard.
-- **Stretch Goals Implemented**: Offline order capture with idempotent sync; batch & expiry tracking with FIFO (raw) and FEFO (finished goods) dispatch; reorder-level low-stock alerts; pending-order batch planner; salesman GPS route check-in log; Tally-compatible XML voucher export; Tamil (`தமிழ்`) floor UI toggle; one-click "Add Pack Size (500 g)" sharing base BOM.
 
-## 4. Section 5 Benchmark Results & Valuation Explanation
+```
 
-Running Steps 1–9 sequentially from the seeded opening master data produces:
+Create a `.env` file inside the backend directory:
 
-| Check | Expected | System Output |
-| --- | --- | --- |
-| Flour closing balance | `120 kg` (`100 + 60 - 40`) | `120 kg` |
-| Cooking oil closing balance | `19.5 L` | `19.5 L` |
-| 200 g pouches closing balance | `306` (`188 used + 6 damaged`) | `306 pcs` |
-| Finished goods after run | `238 packets` (`50 + 188`) | `238 packets` |
-| Finished goods after Retailer A dispatch | `88 packets` | `88 packets` |
-| Yield variance | `188 vs 200`, `-6%`, flagged | `-6.00%`, flagged (`>3%`) |
-| Oil consumption variance | `+5%`, flagged | `+5.00%`, flagged (`>3%`) |
-| Retailer A invoice | `₹7,500 + ₹187.50 CGST + ₹187.50 SGST = ₹7,875` | `₹7,875.00` (`KCF/26-27/0001`) |
-| Retailer A outstanding | `₹3,875` (after `₹4,000` payment) | `₹3,875.00` |
-| Distributor B order | Shortage of `32 packets` flagged; IGST applies | Shortage `32 packets` blocked/flagged; `5% IGST` shown |
-| **Cost per packet** | Method & rule stated | **₹30.90 / packet** (FIFO + Direct Run Overhead) |
+```env
+PORT=5000
+MONGO_URI=your_mongodb_connection_string
+JWT_SECRET=your_secret_key
+```
 
-### Cost per Packet Calculation Breakdown
-- **Valuation Method**: **FIFO (First-In, First-Out)** — 40 kg flour issued comes from the opening batch @ ₹42/kg (`₹1,680.00`), leaving 60 kg @ ₹42/kg and 60 kg @ ₹45/kg in stock.
-- **Raw & Packaging Cost**: Flour `₹1,680` + Oil (`10.5 L × ₹140`) `₹1,470` + Spice (`1.2 kg × ₹200`) `₹240` + Pouches (`194 pcs × ₹2.50`) `₹485` + Cartons (`9 pcs × ₹15`) `₹135` = **`₹4,010.00`**.
-- **Overhead Rule**: Direct Run Assignment — Labour (`₹1,200`) + Gas/Power (`₹600`) = **`₹1,800.00`** allocated directly to the 188 good packets produced in the run.
-- **Total Cost / Packet**: `(₹4,010 + ₹1,800) / 188 = ₹5,810 / 188 = ₹30.90 / packet` (Selling price ₹50.00 -> **₹19.10 margin / 38.2%**).
+Start the backend using the development script configured in `backend/package.json`.
 
-## 5. Assumptions & Notes
-1. Factory state is Tamil Nadu (`33`); GST on packaged Murukku is 5% (2.5% CGST + 2.5% SGST intra-state, 5% IGST inter-state).
-2. Damaged pouches (`6 pcs`) are recorded explicitly as `PROD_WASTAGE` in `stock_ledger` and included in run material cost so wastage is never invisible.
-3. Posted invoices cannot be deleted; cancellations generate a sequential Credit Note (`CN/26-27/XXXX`) and reverse dispatched stock if applicable.
+```bash
+npm run dev
+```
+
+### Frontend Setup
+
+Open another terminal:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Start the frontend using the development script configured in `frontend/package.json`.
+
+```bash
+npm run dev
+```
+
+## 8. Assumptions and Known Limitations
+
+- The application uses dummy company and customer information for demonstration.
+- GST calculations use the 5% benchmark rate.
+- The company is assumed to be located in Tamil Nadu for the benchmark.
+- FIFO is used for raw material valuation.
+- The system is a prototype and is not connected to government GST filing or e-invoicing services.
+- Offline order capture and synchronization are not included unless implemented separately.
+- Production and inventory figures are based on recorded transactions.
+
+## 9. Future Improvements
+
+- Complete and improve the role-specific frontend.
+- Add automated tests for stock and GST calculations.
+- Improve audit logging for important changes.
+- Add PDF exports for reports.
+- Add low-stock alerts and production planning.
+- Add offline order capture and synchronization.
+- Improve deployment and production configuration.
+
+## 10. Author
+
+**Charan Tej Matam**
+
+B.Tech – Computer Science and Engineering
+
+GitHub: https://github.com/charantejmatam-ux
